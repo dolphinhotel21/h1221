@@ -1,0 +1,17 @@
+{
+  "name": "HIRASAWA H-1221",
+  "short_name": "H-1221",
+  "description": "鍵盤や鼻歌で旋律を録り、直し、好きな型で編曲して鳴らすシンセサイザー",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101214",
+  "theme_color": "#101214",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
