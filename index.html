@@ -361,6 +361,10 @@ html{scroll-padding-top:64px}
         <label style="display:flex;gap:6px;align-items:center;font-size:14px">長さ <select id="xLen"><option value="loop">ループ1周（つなぎ目なし）</option><option value="30">30秒</option><option value="60" selected>1分</option><option value="120">2分</option><option value="180">3分</option><option value="300">5分</option><option value="custom">秒数を指定</option></select></label>
         <label id="xSecL" style="display:none;gap:6px;align-items:center;font-size:14px"><input id="xSec" type="number" min="5" max="600" value="200" style="width:5.5em"> 秒</label>
         <button id="xWav" type="button" class="on">WAVで書き出す</button></div>
+      <div class="row" style="margin-top:6px"><select id="xMidiPart" aria-label="MIDIに入れるもの"><option value="all">全パート（楽器ごとに別トラック）</option><option value="mel">旋律だけ</option><option value="nodrum">ドラムなし</option></select>
+        <label style="display:flex;gap:6px;align-items:center;font-size:14px">くり返し <select id="xMidiLoop"><option value="1">1回</option><option value="2">2回</option><option value="4">4回</option></select></label>
+        <button id="xMidi" type="button" class="on">MIDI（REAPER用）を書き出す</button></div>
+      <div style="font-size:13px;color:var(--muted);margin-top:4px">REAPERの画面へドラッグすると、楽器ごとのトラックに分かれて入ります（テンポ・拍子・部分とコード名のマーカー付き）。各トラックに好きな音源を差して鳴らしてください。</div>
       <div style="font-size:13px;color:var(--muted);margin-top:4px">長さを指定すると、その長さまで繰り返して最後をフェードアウトします。「ループ1周」は頭とお尻がつながる素材で、動画編集ソフトで繰り返し並べられます。旋律・声の帯域の設定は、再生にもすぐ反映されます。</div>
       <p class="msg" id="xMsg"></p></div>
     <div class="knob" style="grid-column:1/-1"><b>RPGの場面（どの型にも重ねられます）</b><div class="row" id="scenes"></div><div style="font-size:13px;color:var(--muted);margin-top:4px" id="sceneD"></div></div>
@@ -2200,6 +2204,51 @@ $('iMel').onchange=$('iChd').onchange=$('iBas').onchange=setInst;
 $('iTry').onclick=()=>{const i=$('iMel').value||'trumpet',a=audio(),sp=60/100;[0,4,7,12].forEach((x,j)=>inst({i,t:0,m:60+x,d:j===3?2:0.9,v:0.8},a.currentTime+0.05+j*0.5,sp))};
 $('xMel').onchange=()=>{if(S.work){S.work.melMode=$('xMel').value;arrChanged()}};
 $('xVox').onchange=()=>{if(S.work){S.work.vox=$('xVox').checked;arrChanged()}};
+
+/* ---------- MIDI書き出し（Standard MIDI File, type 1） ---------- */
+const GMP={piano:0,ep:4,harpsi:6,pluck:24,seq:81,koto:107,flute:73,violin:40,lead:80,strings:48,pad:89,cello:42,horn:60,choir:52,square:80,tri:80,bass:32,sub:38,pizz:45,timp:47,gtr:30,erhu:110,bell:11,gong:14,sitar:104,acid:39,reed:70,steel:25,slap:36,trumpet:56,trombone:57,euph:58,tuba:58,sax:65,clarinet:71,aguitar:25,eguitar:27,ebass:33};
+const GMN={piano:'Piano',ep:'E.Piano',harpsi:'Harpsichord',pluck:'Pluck',seq:'Synth Seq',koto:'Koto',flute:'Flute',violin:'Violin',lead:'Synth Lead',strings:'Strings',pad:'Pad',cello:'Cello',horn:'Horn',choir:'Choir',square:'Square',tri:'Triangle',bass:'Bass',sub:'Synth Bass',pizz:'Pizzicato',timp:'Timpani',gtr:'Dist.Guitar',erhu:'Erhu',bell:'Vibes',gong:'Gong',sitar:'Sitar',acid:'Acid Bass',reed:'Bassoon',steel:'Steel Guitar',slap:'Slap Bass',trumpet:'Trumpet',trombone:'Trombone',euph:'Euphonium',tuba:'Tuba',sax:'Sax',clarinet:'Clarinet',aguitar:'Acoustic Guitar',eguitar:'Clean Guitar',ebass:'E.Bass'};
+const DRUMS=new Set(['kick','taiko','snare','hat','ride','noise','tabla','wood']);
+function gmDrum(e){return {kick:36,taiko:41,snare:38,ride:51,noise:49,wood:76}[e.i]??(e.i==='hat'?((e.len||0)>0.12?46:42):e.i==='tabla'?(e.m===1?64:63):38)}
+function vlq(n){const b=[n&0x7f];while((n>>=7))b.unshift((n&0x7f)|0x80);return b}
+function smfTrack(evs){evs.sort((a,b)=>a.t-b.t||a.o-b.o);const out=[];let last=0;evs.forEach(e=>{out.push(...vlq(Math.max(0,e.t-last)),...e.b);last=Math.max(last,e.t)});out.push(0,0xff,0x2f,0);
+  return[0x4d,0x54,0x72,0x6b,(out.length>>>24)&255,(out.length>>>16)&255,(out.length>>>8)&255,out.length&255,...out]}
+const utf8=t=>Array.from(new TextEncoder().encode(t));
+const meta=(t,type,txt,o=0)=>{const d=utf8(txt);return{t,o,b:[0xff,type,...vlq(d.length),...d]}};
+function buildMidi(part,loops){const PPQ=480,T=b=>Math.round(b*PPQ);let E,tempo,bl,nb,title,secs=null,chords=[];
+  buildArr();
+  if(A){E=events();tempo=A.tempo;bl=A.bl;nb=A.nb;title='H-1221 '+A.st;secs=A.secs;chords=A.ch.map(c=>chordName(c,A.ext||''))}
+  else{E=S.notes.map(n=>({i:'piano',t:n.s,m:n.m,d:n.d,v:0.8,mel:1}));tempo=S.bpm;bl=barLen();nb=Math.max(1,Math.ceil(endBeat()/bl-0.001));title='H-1221 melody'}
+  const len=A?A.nb*A.bl+(A.extra||0):nb*bl,L=nb*bl;
+  if(part==='mel')E=E.filter(e=>e.mel);
+  if(part==='nodrum')E=E.filter(e=>!(DRUMS.has(e.i)||e.m==null));
+  const all=[];for(let k=0;k<loops;k++)E.forEach(e=>all.push({...e,t:e.t+k*L}));
+  // group into tracks
+  const groups=new Map();const key=e=>e.mel?'mel':(DRUMS.has(e.i)||e.m==null)?'drum':e.i;
+  all.forEach(e=>{const k=key(e);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e)});
+  const order=[...groups.keys()].sort((a,b)=>(a==='mel'?-1:b==='mel'?1:a==='drum'?1:b==='drum'?-1:0));
+  const tracks=[];
+  // conductor
+  const c=[];const us=Math.round(60000000/tempo);c.push({t:0,o:0,b:[0xff,0x51,3,(us>>16)&255,(us>>8)&255,us&255]});
+  const mn=S.meter===6?6:S.meter,md=S.meter===6?8:4;c.push({t:0,o:0,b:[0xff,0x58,4,mn,Math.log2(md),24,8]});c.push(meta(0,3,title));
+  for(let k=0;k<loops;k++){(secs||[]).forEach(x=>c.push(meta(T(x.b0*bl+k*L),6,({イントロ:'Intro',Aメロ:'Verse A',Bメロ:'Verse B',サビ:'Chorus',アウトロ:'Outro'})[x.n]||x.k||'Section')));chords.forEach((n,b)=>{if(n)c.push(meta(T(b*bl+k*L),6,n,1))})}
+  tracks.push(c);
+  let ch=0;const names=[];
+  order.forEach(k=>{const evs=groups.get(k),drum=k==='drum';let chn=9;if(!drum){if(ch===9)ch++;chn=Math.min(15,ch);ch++}
+    const inst=k==='mel'?(evs[0]?.i||'piano'):k;const nm=k==='mel'?'Melody ('+(GMN[inst]||inst)+')':drum?'Drums':(GMN[k]||k);names.push(k==='mel'?'旋律':drum?'ドラム':(INAME[k]||GMN[k]||k));
+    const t=[meta(0,3,nm)];if(!drum)t.push({t:0,o:0,b:[0xc0|chn,GMP[inst]??0]});
+    const notes=evs.map(e=>({p:drum?gmDrum(e):Math.max(0,Math.min(127,Math.round(e.m))),s:T(e.t),e:T(e.t+(drum?Math.min(e.d||0.25,0.25):Math.max(0.05,e.d||0.25))),v:Math.max(1,Math.min(127,Math.round(Math.min(1,e.v||0.7)*100)+20))})).filter(n=>n.e>n.s).sort((a,b)=>a.s-b.s);
+    const lastBy={};notes.forEach(n=>{const q=lastBy[n.p];if(q&&q.e>n.s)q.e=Math.max(q.s+1,n.s);lastBy[n.p]=n});
+    notes.forEach(n=>{t.push({t:n.s,o:1,b:[0x90|chn,n.p,n.v]});t.push({t:n.e,o:0,b:[0x80|chn,n.p,0]})});
+    tracks.push(t)});
+  const head=[0x4d,0x54,0x68,0x64,0,0,0,6,0,1,0,tracks.length,(PPQ>>8)&255,PPQ&255];
+  const bytes=head.concat(...tracks.map(smfTrack));
+  return{blob:new Blob([new Uint8Array(bytes)],{type:'audio/midi'}),names,tempo,bars:nb*loops,title}}
+$('xMidi').onclick=async()=>{if(!S.notes.length&&!A){$('xMsg').textContent='先に旋律を入れてください。';return}
+  const r=buildMidi($('xMidiPart').value,+$('xMidiLoop').value);
+  const nm=`H-1221_${A?STY[A.st].n.replace(/[^\p{L}\p{N}_-]+/gu,''):'melody'}_${r.tempo}bpm.mid`;
+  await saveBlob(nm,r.blob,$('xMsg'));$('xMsg').textContent+=`　トラック：${r.names.join('・')}（${r.bars}小節・テンポ ${r.tempo}）`};
+
 $('xWav').onclick=async()=>{buildArr();if(!A){$('xMsg').textContent='先に型を選んで編曲してください。';return}
   const v=$('xLen').value==='custom'?String(Math.max(5,Math.min(600,+$('xSec').value||60))):$('xLen').value;
   $('xWav').disabled=true;$('xMsg').textContent='書き出しています…';
