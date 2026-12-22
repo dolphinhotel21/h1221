@@ -2019,33 +2019,57 @@ function genSong(o){
   const calm={ohdo:'pop4',komuro:'pop4',epic:'pop4',andal:'minor'}[pS]||pS;
   const lst=STRUCT[o.struct]||STRUCT.full,secs=[],units=[];let b0=0;const V=mode==='min'?7:4;
   const seeds=o.secSeeds||[];
+  const gR=(g.r||[]).filter(r=>r.every(x=>x>0)&&Math.abs(r.reduce((a,x)=>a+x,0)-4)<1e-6);
+  const calmG=g.bpm<=88||['ballad','satie','ghibli','enka','hawaii','mozart'].includes(o.genre);
+  const hotG=g.bpm>=128||['rock','anison','vocalo','edm','techno','outrun','game80','druaga','fanfare'].includes(o.genre);
+  const floorD=hotG?0.25:Math.max(0.25,Math.min(0.5,...(g.r||[[0.5]]).flat().filter(x=>x>0)));
+  const NAMES={rep:'反復',seqU:'反復進行↑',seqD:'反復進行↓',inv:'反行',retro:'逆行',rhy:'リズム借用',frag:'断片化',dim:'縮小',long:'ロングトーン',call:'呼びかけ（間）',varEnd:'語尾を変える',free:'自由な1小節',aug:'拡大'};
   lst.forEach((sk,si)=>{const R=rng((o.seed||1)*131+si*977+(seeds[si]||0)*7919+7),pick=a=>a[Math.floor(R()*a.length)];
     const T=(N)=>N.map(n=>({...n}));
     const seq=(N,k)=>N.map(n=>({...n,deg:n.deg+k}));
     const inv=N=>{const p=N[0].deg;return N.map(n=>({...n,deg:2*p-n.deg}))};
-    const minD=Math.min(...M0.map(n=>n.d));
-    const dim=N=>{if(minD<0.5)return frag(N);const h=N.map(n=>({...n,s:n.s/2,d:n.d/2}));return h.concat(h.map(n=>({...n,s:n.s+bl/2,deg:n.deg+1})))};
+    const retro=N=>N.map(n=>({...n,s:fl(bl-(n.s+n.d))})).sort((a,b)=>a.s-b.s);
     const aug=N=>N.map(n=>({...n,s:n.s*2,d:n.d*2}));
+    const dimOK=Math.min(...M0.map(n=>n.d))/2>=floorD-1e-9;
+    const dim=N=>{const h=N.map(n=>({...n,s:n.s/2,d:n.d/2})),sh=pick([1,1,0,-1,2]);return h.concat(h.map(n=>({...n,s:n.s+bl/2,deg:n.deg+sh})))};
     const rhy=N=>{let d=N[0].deg;return N.map((n,i)=>{if(i)d+=R()<0.6?(R()<0.5?1:-1):(R()<0.5?2:-2);return{...n,deg:d}})};
     function frag(N){let h=N.filter(n=>n.s<bl/2-0.001).map(n=>({...n,d:Math.min(n.d,bl/2-n.s)}));if(h.length<1)h=N.filter(n=>n.s>=bl/2-0.001).map(n=>({...n,s:n.s-bl/2}));
       const sh=R()<0.5?1:-1;return h.concat(h.map(n=>({...n,s:n.s+bl/2,deg:n.deg+sh})))}
-    const RH=bl===4?[[1,1,2],[0.5,0.5,1,2],[1.5,0.5,2],[2,2],[1,0.5,0.5,2]]:bl===3?[[1,2],[0.5,0.5,2],[3]]:[[1,1],[2]];
-    const tgt=(from,to,rh)=>{rh=rh||pick(RH);const n=rh.length;let d=from,t=0;const out=[];for(let i=0;i<n;i++){const left=n-i,need=to-d;let s=i===n-1?need:Math.round(need/left+(R()<0.3?(R()<0.5?1:-1):0));d+=s;out.push({s:t,d:rh[i],deg:d});t+=rh[i]}return out};
+    const longT=N=>{const a=N[0],b=N[N.length-1],h=bl/2;return R()<0.5?[{s:0,d:bl,deg:a.deg}]:[{s:0,d:h,deg:a.deg},{s:h,d:h,deg:b.deg===a.deg?b.deg+1:b.deg}]};
+    const call=N=>{const h=N.filter(n=>n.s<bl/2-0.001).map(n=>({...n,d:Math.min(n.d,bl/2-n.s)}));return h.length?h:[{s:0,d:bl/2,deg:N[0].deg}]};
+    const varEnd=N=>{const c=T(N);c[c.length-1].deg+=pick([1,-1,2,-2]);return c};
+    const RH=bl===4?[[1,1,2],[0.5,0.5,1,2],[1.5,0.5,2],[2,2],[1,0.5,0.5,2],[3,1],[4]]:bl===3?[[1,2],[0.5,0.5,2],[3]]:[[1,1],[2]];
+    const free=()=>{const rh=gR.length&&bl===4&&R()<0.7?pick(gR):pick(RH);let d=M[0].deg,t=0;return rh.map((x,i)=>{if(i)d+=R()<0.6?(R()<0.5?1:-1):(R()<0.5?2:-2);const q={s:t,d:x,deg:d};t+=x;return q})};
+    const CADR=gR.length&&bl===4?gR.filter(r=>r[r.length-1]>=1&&r.every(x=>x>=floorD)):[];
+    const cadRh=()=>CADR.length&&R()<0.5?pick(CADR):pick(RH.filter(r=>r.every(x=>x>=floorD)));
+    const tgt=(from,to,rh)=>{rh=rh||cadRh();const n=rh.length;let d=from,t=0;const out=[];for(let i=0;i<n;i++){const left=n-i,need=to-d;let s=i===n-1?need:Math.round(need/left+(R()<0.3?(R()<0.5?1:-1):0));d+=s;out.push({s:t,d:rh[i],deg:d});t+=rh[i]}return out};
     const last=()=>units.length?units[units.length-1].N.slice(-1)[0].deg:M0[0].deg;
     const tonic=d=>{const c=[0,L,-L,2*L];return c.reduce((a,x)=>Math.abs(x-d)<Math.abs(a-d)?x:a,L)};
     const dom=d=>{const v=L>=7?4:Math.max(1,sc.indexOf(7));const c=[v,v+L,v-L];return c.reduce((a,x)=>Math.abs(x-d)<Math.abs(a-d)?x:a,v)};
     const off=sk==='S'?(L>=7?2:1):sk==='B'?1:0;
     const U=(N,tag,bars=1)=>units.push({N,tag,bars,sec:SECN[sk]});
     const start=units.length;const M=seq(M0,off);
-    if(sk==='intro'){U(dim(M),'縮小');U(seq(dim(M),1),'縮小＋反復進行');U(frag(seq(M,1)),'断片化');U(tgt(last(),dom(last()),bl===4?[1,1,2]:null),'半終止（V）')}
-    if(sk==='A'){const s1=R()<0.5?1:-1;U(T(M),'反復（モチーフ）');U(seq(M,s1),'反復進行'+(s1>0?'↑':'↓'));U(rhy(M),'リズム借用');U(tgt(last(),dom(last())),'半終止');
-      U(T(M),'反復');U(seq(M,s1*2),'反復進行'+(s1>0?'↑↑':'↓↓'));U(R()<0.5?inv(M):frag(M),'反行/断片化');U(tgt(last(),tonic(last())),'終止')}
-    if(sk==='B'){const I=inv(M);U(I,'反行');U(seq(I,1),'反行＋反復進行↑');U(frag(seq(M,2)),'断片化');U(tgt(last(),dom(last()+1)),'半終止（盛り上げ）')}
-    if(sk==='S'){const A2=aug(M);U(A2,'拡大',2);U(seq(M,1),'反復進行↑');U(tgt(last(),dom(last())),'半終止');U(aug(seq(M,1)),'拡大＋反復進行',2);
-      const top=Math.max(...units.slice(start).flatMap(u=>u.N.map(n=>n.deg)))+1;U(tgt(last(),top,bl===4?pick([[1,1,2],[0.5,0.5,1,2],[0.5,0.5,0.5,0.5,2]]):null),'山場');
-      U(tgt(last(),tonic(last()-1),bl===4?pick([[1,1,2],[2,2],[0.5,0.5,1,2]]):null),'終止（I）')}
-    if(sk==='outro'){U(T(M0),'反復（回帰）');U(seq(M0,-1),'反復進行↓');U(frag(M0),'断片化');U(tgt(last(),tonic(M0[0].deg),bl===4?[bl]:null),'終止')}
-    const nb=SECBARS[sk];
+    const FN={rep:T,seqU:N=>seq(N,R()<0.6?1:2),seqD:N=>seq(N,R()<0.6?-1:-2),inv,retro,rhy,frag,dim,long:longT,call,varEnd,free:()=>free(),aug};
+    const W0={intro:{dim:3,frag:3,long:3,call:3,aug:2,rep:2,seqU:1,retro:1,free:1},
+      A:{rep:3,seqU:3,seqD:3,rhy:3,varEnd:3,frag:2,inv:1,call:1,dim:1.5,long:1.5,aug:1,retro:1},
+      B:{inv:3,retro:2,frag:3,seqU:3,free:2,rhy:2,dim:2,long:1.5,call:1.5,aug:1},
+      S:{aug:3,rep:3,seqU:3,dim:2,varEnd:2,rhy:2,long:2,frag:1.5,inv:1},
+      outro:{rep:3,seqD:3,long:3,aug:2,frag:2,call:2,retro:1,dim:1}}[sk];
+    const W={...W0};if(calmG){W.dim=(W.dim||0)*0.35;W.long=(W.long||0)*1.8;W.aug=(W.aug||0)*1.6;W.call=(W.call||0)*1.3}
+    if(hotG){W.dim=(W.dim||0)*1.8;W.frag=(W.frag||0)*1.4;W.long=(W.long||0)*0.6;W.aug=(W.aug||0)*0.7}
+    if(!dimOK)W.dim=0;
+    const nb=SECBARS[sk],res={};res[nb-1]=sk==='intro'||sk==='B'?'half':'full';
+    if(sk==='S'){res[nb-2]='climax';if(nb>=8&&R()<0.6)res[3]='half'}
+    if(sk==='A'&&nb>=8&&R()<0.7)res[3]='half';
+    let prev=null,bar=0;
+    const choose=allowAug=>{const w={...W};if(!allowAug)w.aug=0;if(prev&&w[prev])w[prev]*=0.35;let t=0;for(const k in w)t+=w[k];let r=R()*t;for(const k in w){r-=w[k];if(r<=0)return k}return 'rep'};
+    while(bar<nb){const rv=res[bar];
+      if(rv==='half'){U(tgt(last(),sk==='B'?dom(last()+1):dom(last())),sk==='intro'?'半終止（V）':sk==='B'?'半終止（盛り上げ）':'半終止');bar++;continue}
+      if(rv==='full'){const end=sk==='outro'?tonic(M0[0].deg):tonic(last()-1);U(tgt(last(),end,sk==='outro'&&bl===4&&R()<0.5?[bl]:null),sk==='S'?'終止（I）':'終止');bar++;continue}
+      if(rv==='climax'){const top=Math.max(...units.slice(start).flatMap(u=>u.N.map(n=>n.deg)),M[0].deg)+1;
+        const CR=(bl===4?[[1,1,2],[0.5,0.5,1,2],[2,2],[1.5,0.5,2]].concat(hotG?[[0.5,0.5,0.5,0.5,2]]:[]):RH).filter(r=>r.every(x=>x>=floorD));U(tgt(last(),top,pick(CR)),'山場');bar++;continue}
+      let k;if(bar===0&&sk==='A'&&R()<0.8)k='rep';else if(bar===0&&sk==='outro'&&R()<0.6)k='rep';else k=choose(bar+1<nb&&!res[bar+1]);
+      const N=FN[k](M);const two=k==='aug';U(N,(bar===0&&k==='rep'&&sk!=='outro'?'反復（モチーフ）':bar===0&&k==='rep'?'反復（回帰）':NAMES[k]),two?2:1);prev=k;bar+=two?2:1}
     let plan;if(!pS)plan=null;else{const p=sk==='S'?pS:sk==='A'?calm:sk==='B'?null:pS;
       if(sk==='B'){const BL=mode==='min'?[5,6,0,7]:[3,4,5,4];plan=Array.from({length:nb},(_,i)=>BL[i%4]);plan[nb-1]=V}
       else plan=progBars(p,mode,nb,sk==='intro'?'half':'full');
